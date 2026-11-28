@@ -1,0 +1,42 @@
+name: Camera lab smoke and privacy contract
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Validate JavaScript and required UI controls
+        run: |
+          set -euo pipefail
+          node --check app.js
+          node --check face-api.min.js
+          python3 - <<'PY'
+          import pathlib,re
+          html=pathlib.Path('index.html').read_text()
+          script=pathlib.Path('app.js').read_text()
+          ids=set(re.findall(r'id="([^"]+)"',html))
+          referenced=set(re.findall(r"\$\('([^']+)'\)",script))
+          missing=sorted(referenced-ids)
+          assert not missing, f'Unbound DOM IDs: {missing}'
+          assert 'frameConfirmed' in ids and 'referenceAudit' in ids
+          assert "state.records[who].push" in script
+          assert 'identityWitnessed: true' in script
+          assert 'protocolVersion: 2' in script
+          assert 'getUserMedia' in script
+          assert 'fetch(' not in script and 'sendBeacon' not in script
+          print('TWO_PERSON_FACE_LAB_STATIC_GATE=PASS')
+          PY
+      - name: Evidence boundary
+        if: always()
+        run: echo 'No real face photos, descriptors or camera data used in CI. Static gate does not prove browser matching accuracy.'
