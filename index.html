@@ -26,11 +26,15 @@
       <label class="check"><input type="checkbox" id="consentA"><span>داوطلب اول بزرگسال است و برای این آزمایش رضایت داده است.</span></label><button id="enrollA" disabled type="button" class="wide">ثبت تصویر داوطلب A</button></div>
     <div class="subject"><div class="subjectHead"><span class="letter b">B</span><div><h3>داوطلب دوم</h3><p>سه تصویر از چهره متفاوت</p></div><span class="count" id="countB">۰ / ۳</span></div>
       <label class="check"><input type="checkbox" id="consentB"><span>داوطلب دوم بزرگسال است و برای این آزمایش رضایت داده است.</span></label><button id="enrollB" disabled type="button" class="wide">ثبت تصویر داوطلب B</button></div>
+    <div class="result" id="referenceAudit">بعد از ثبت دو نفر، سازگاری سه نمونه هر نفر و میزان فاصله دو مرجع نشان داده می‌شود.</div>
+    <p class="fine">اگر نمونه‌ها متعلق به افراد مختلف باشند، مرجع ممکن است آلوده شود. در صورت هشدار، همه نمونه‌ها را پاک و ثبت را از اول انجام بده.</p>
     <p class="fine">نام، شماره، تصویر یا مشخصات شخصی وارد نکن. برای هر عکس یک‌بار دکمه را لمس کن؛ قبل از ثبت باید دقیقاً یک چهره روبه‌روی دوربین باشد.</p>
   </section>
   <section class="panel testing"><div class="panelHead"><div><small>مرحله ۳</small><h2>تطبیق زنده</h2></div><span id="readyBadge" class="pill">در انتظار نمونه‌ها</span></div>
     <label class="field" for="claimed">چه کسی مقابل دوربین است؟</label><select id="claimed"><option value="A">داوطلب A</option><option value="B">داوطلب B</option></select>
+    <label class="check"><input id="frameConfirmed" type="checkbox"><span>بررسی‌کننده مستقل تأیید می‌کند که همین لحظه <strong id="claimedLabel">داوطلب A</strong> جلوی دوربین است و از روی خروجی مدل حدس نزده است.</span></label>
     <button id="testBtn" class="primary wide" type="button" disabled>بررسی همین فریم</button>
+    <p class="fine">بعد از هر آزمون تأیید هویتِ مقابل دوربین پاک می‌شود؛ پیش از آزمون بعدی دوباره شخص حاضر را مشخص کن.</p>
     <div class="scoreGrid"><div><small>فاصله تا A</small><strong id="scoreA">—</strong></div><div><small>فاصله تا B</small><strong id="scoreB">—</strong></div></div>
     <div class="result" id="result">ابتدا هر دو نفر را ثبت کن.</div>
     <div class="tally"><div>تعداد آزمون‌ها <strong id="totalTests">۰</strong></div><div>مطابقت درست <strong id="correctTests">۰</strong></div><div>رد/اشتباه <strong id="wrongTests">۰</strong></div></div>
