@@ -48,6 +48,7 @@ function refresh() {
   $('loadBtn').disabled = state.busy || state.loaded;
   $('startBtn').disabled = state.busy || !state.loaded || !!state.stream;
   $('stopBtn').disabled = !state.stream;
+  $('claimed').disabled = state.busy;
   for (const who of ['A','B']) {
     $('count'+who).textContent = state.records[who].length + ' / ' + MIN_SAMPLES;
     $('enroll'+who).disabled = state.busy || !state.stream || !consent(who) || filled(who);
@@ -144,7 +145,7 @@ async function enroll(who) {
     if(state.records[who==='A'?'B':'A'].length &&
         d(result.descriptor,average(state.records[who==='A'?'B':'A']))<0.30)
       throw Error('این نمونه بیش از حد به مرجع داوطلب دیگر شباهت دارد. احتمال اشتباه در انتخاب A/B؛ ثبت انجام نشد.');
-        state.records[who].push(result.descriptor);
+    state.records[who].push(result.descriptor);
     state.lastCapture[who] = Date.now();
     say('نمونه '+state.records[who].length+' از '+MIN_SAMPLES+' برای داوطلب '+who+' در حافظه موقت ثبت شد. زمان پردازش: '+result.ms+' میلی‌ثانیه.');
   });
@@ -153,6 +154,9 @@ async function testFrame() {
   await busyRun(async () => {
     if (!filled('A') || !filled('B') || !consent('A') || !consent('B')) throw Error('ابتدا ثبت سه نمونه و رضایت هر دو داوطلب را کامل کن.');
     if (!$('frameConfirmed').checked) throw Error('ابتدا شخص حاضر در تصویر را به‌صورت مستقل تأیید کن.');
+    // Freeze the independently witnessed expected identity before async inference.
+    const claimed = $('claimed').value;
+    $('frameConfirmed').checked = false;
     say('در حال تطبیق همین تصویر با دو نمونه ثبت‌شده…');
     const result = await describeCurrentFace();
     const dA = faceapi.euclideanDistance(result.descriptor, average(state.records.A));
@@ -161,8 +165,6 @@ async function testFrame() {
     const best = Math.min(dA, dB);
     const margin = Math.abs(dA - dB);
     const guess = best <= EXPERIMENTAL_THRESHOLD && margin >= MIN_MARGIN ? nearest : 'نامشخص';
-    const claimed = $('claimed').value;
-    $('frameConfirmed').checked = false;
     const correct = guess === claimed;
     $('scoreA').textContent = dA.toFixed(3);
     $('scoreB').textContent = dB.toFixed(3);
@@ -210,7 +212,7 @@ function exportReport() {
       betweenReferences: referenceAudit().referenceSeparation,
       warning: referenceAudit().warning
     },
-        sampleCounts: {A:state.records.A.length,B:state.records.B.length},
+    sampleCounts: {A:state.records.A.length,B:state.records.B.length},
     trials: state.trials.map(x=>({...x})), total:state.trials.length,
     correct:state.trials.filter(x=>x.correct).length,
   };
