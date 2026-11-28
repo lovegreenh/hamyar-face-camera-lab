@@ -19,6 +19,31 @@ function say(message, error=false) {
 function filled(who) { return state.records[who].length >= MIN_SAMPLES; }
 function canTest() { return filled('A') && filled('B') && state.stream && !state.busy; }
 function consent(who) { return $('consent'+who).checked; }
+function d(x,y) { return faceapi.euclideanDistance(x,y); }
+function referenceAudit() {
+  const within = {};
+  for (const who of ['A','B']) {
+    const records=state.records[who], distances=[];
+    for (let i=0;i<records.length;i++) for (let j=i+1;j<records.length;j++)
+      distances.push(d(records[i],records[j]));
+    within[who]=distances.length ? Math.max(...distances) : null;
+  }
+  const between = state.records.A.length && state.records.B.length
+    ? d(average(state.records.A),average(state.records.B)) : null;
+  return { maxIntraA:within.A, maxIntraB:within.B, referenceSeparation:between,
+    warning: within.A!==null && within.A>0.52 || within.B!==null && within.B>0.52 ||
+      between!==null && between<0.42 };
+}
+function updateAudit() {
+  const info=referenceAudit(), parts=[];
+  if(info.maxIntraA!==null) parts.push('بیشینه فاصله نمونه‌های A: '+info.maxIntraA.toFixed(3));
+  if(info.maxIntraB!==null) parts.push('بیشینه فاصله نمونه‌های B: '+info.maxIntraB.toFixed(3));
+  if(info.referenceSeparation!==null) parts.push('فاصله دو مرجع: '+info.referenceSeparation.toFixed(3));
+  $('referenceAudit').className='result'+(info.warning?' bad':'');
+  $('referenceAudit').textContent=parts.length ? parts.join(' | ')+(info.warning?' — هشدار سازگاری مرجع؛ نمونه‌ها را بازبینی یا از نو ثبت کن.':' — بررسی تشخیصی، نه تضمین هویت.') :
+    'بعد از ثبت دو نفر، سازگاری نمونه‌ها نشان داده می‌شود.';
+}
+
 function refresh() {
   $('loadBtn').disabled = state.busy || state.loaded;
   $('startBtn').disabled = state.busy || !state.loaded || !!state.stream;
@@ -27,13 +52,14 @@ function refresh() {
     $('count'+who).textContent = state.records[who].length + ' / ' + MIN_SAMPLES;
     $('enroll'+who).disabled = state.busy || !state.stream || !consent(who) || filled(who);
   }
-  $('testBtn').disabled = !canTest() || !consent('A') || !consent('B');
+  $('testBtn').disabled = !canTest() || !consent('A') || !consent('B') || !$('frameConfirmed').checked;
   $('exportBtn').disabled = state.trials.length === 0;
   $('readyBadge').textContent = filled('A') && filled('B') ? 'آماده آزمون' : 'در انتظار نمونه‌ها';
   $('cameraBadge').textContent = state.stream ? 'دوربین روشن' : 'دوربین خاموش';
   $('totalTests').textContent = String(state.trials.length);
   $('correctTests').textContent = String(state.trials.filter(x=>x.correct).length);
   $('wrongTests').textContent = String(state.trials.filter(x=>!x.correct).length);
+  updateAudit();
 }
 async function busyRun(action) {
   if (state.busy) return;
@@ -111,7 +137,14 @@ async function enroll(who) {
     if (Date.now() - state.lastCapture[who] < 650) throw Error('بین دو تصویر کمی مکث کن.');
     say('در حال بررسی فریم داوطلب '+who+'…');
     const result = await describeCurrentFace();
-    state.records[who].push(result.descriptor);
+    // Prevent silently mixing two different reference identities.
+    const existing = state.records[who];
+    if(existing.length && Math.max(...existing.map(ref=>d(ref,result.descriptor)))>0.60)
+      throw Error('نمونه جدید با مرجع همین داوطلب تفاوت زیادی دارد؛ شخص حاضر و نور را بررسی کن و در صورت لزوم نمونه‌ها را از اول ثبت کن.');
+    if(state.records[who==='A'?'B':'A'].length &&
+        d(result.descriptor,average(state.records[who==='A'?'B':'A']))<0.30)
+      throw Error('این نمونه بیش از حد به مرجع داوطلب دیگر شباهت دارد. احتمال اشتباه در انتخاب A/B؛ ثبت انجام نشد.');
+        state.records[who].push(result.descriptor);
     state.lastCapture[who] = Date.now();
     say('نمونه '+state.records[who].length+' از '+MIN_SAMPLES+' برای داوطلب '+who+' در حافظه موقت ثبت شد. زمان پردازش: '+result.ms+' میلی‌ثانیه.');
   });
@@ -119,6 +152,7 @@ async function enroll(who) {
 async function testFrame() {
   await busyRun(async () => {
     if (!filled('A') || !filled('B') || !consent('A') || !consent('B')) throw Error('ابتدا ثبت سه نمونه و رضایت هر دو داوطلب را کامل کن.');
+    if (!$('frameConfirmed').checked) throw Error('ابتدا شخص حاضر در تصویر را به‌صورت مستقل تأیید کن.');
     say('در حال تطبیق همین تصویر با دو نمونه ثبت‌شده…');
     const result = await describeCurrentFace();
     const dA = faceapi.euclideanDistance(result.descriptor, average(state.records.A));
@@ -128,6 +162,7 @@ async function testFrame() {
     const margin = Math.abs(dA - dB);
     const guess = best <= EXPERIMENTAL_THRESHOLD && margin >= MIN_MARGIN ? nearest : 'نامشخص';
     const claimed = $('claimed').value;
+    $('frameConfirmed').checked = false;
     const correct = guess === claimed;
     $('scoreA').textContent = dA.toFixed(3);
     $('scoreB').textContent = dB.toFixed(3);
@@ -138,6 +173,11 @@ async function testFrame() {
     state.trials.push({
       expected: claimed, predicted: guess, correct, a: +dA.toFixed(3), b: +dB.toFixed(3),
       margin: +margin.toFixed(3), elapsedMs: result.ms,
+      identityWitnessed: true, referenceAudit: {
+        maxIntraA: referenceAudit().maxIntraA===null?null:+referenceAudit().maxIntraA.toFixed(3),
+        maxIntraB: referenceAudit().maxIntraB===null?null:+referenceAudit().maxIntraB.toFixed(3),
+        separation: referenceAudit().referenceSeparation===null?null:+referenceAudit().referenceSeparation.toFixed(3),
+      },
     });
     say('آزمون '+state.trials.length+' ثبت شد. زمان محاسبه: '+result.ms+' میلی‌ثانیه.');
   });
@@ -149,6 +189,7 @@ function clearAll() {
   state.lastCapture = { A: 0, B: 0 };
   $('consentA').checked = false;
   $('consentB').checked = false;
+  $('frameConfirmed').checked = false;
   $('scoreA').textContent='—';
   $('scoreB').textContent='—';
   $('result').className='result';
@@ -162,7 +203,14 @@ function exportReport() {
     engine: 'browser-face-api.js-independent-of-Hamyar-Edge',
     photosStored: false, descriptorsIncluded: false,
     thresholds: {euclidean: EXPERIMENTAL_THRESHOLD, minMargin: MIN_MARGIN},
-    sampleCounts: {A:state.records.A.length,B:state.records.B.length},
+    protocolVersion: 2, witnessConfirmationRequired: true,
+    referenceIntegrity: {
+      maxWithinA: referenceAudit().maxIntraA,
+      maxWithinB: referenceAudit().maxIntraB,
+      betweenReferences: referenceAudit().referenceSeparation,
+      warning: referenceAudit().warning
+    },
+        sampleCounts: {A:state.records.A.length,B:state.records.B.length},
     trials: state.trials.map(x=>({...x})), total:state.trials.length,
     correct:state.trials.filter(x=>x.correct).length,
   };
@@ -177,12 +225,19 @@ $('stopBtn').addEventListener('click',stopCamera);
 $('enrollA').addEventListener('click',()=>enroll('A'));
 $('enrollB').addEventListener('click',()=>enroll('B'));
 $('testBtn').addEventListener('click',testFrame);
+$('frameConfirmed').addEventListener('change',refresh);
+$('claimed').addEventListener('change',()=>{
+  $('claimedLabel').textContent='داوطلب '+$('claimed').value;
+  $('frameConfirmed').checked=false;
+  refresh();
+});
 $('exportBtn').addEventListener('click',exportReport);
 $('resetBtn').addEventListener('click',clearAll);
 for(const who of ['A','B']) $('consent'+who).addEventListener('change',()=>{
   if (!consent(who) && state.records[who].length) {
     state.records[who].length=0;
     state.trials.length=0;
+    $('frameConfirmed').checked=false;
     $('result').textContent='با لغو رضایت، نمونه‌های آن داوطلب و نتایج قبلی پاک شد.';
     say('رضایت داوطلب '+who+' لغو شد و داده‌های مرتبط از حافظه پاک شدند.');
   }
